@@ -15,6 +15,10 @@ It provides:
 - tour/room/hotspot/info-point management
 - media support for 360° images, still images, local video, YouTube, Vimeo, and embed (iframe) URLs
 - privacy editor (blur/mosaic) for images before upload
+- tour visibility: public, unlisted (link only), or private (signed-in users only)
+- shareable deep links to a room and camera view
+- guided autoplay through rooms, and gyroscope look-around on phones
+- Open Graph tags for link previews
 - analytics tracking
 - tour import/export (ZIP)
 - Cloudflared tunnel configuration UI
@@ -109,6 +113,7 @@ and sets `NODE_ENV=production` and `PORT=3000`.
 
 - create/edit/delete tours
 - optional cover image upload (max 100 MB)
+- visibility: `public` (listed), `unlisted` (direct link only, `noindex`), or `private` (signed-in dashboard users only; returns 404 to everyone else, including the API and embed view)
 - duplicate tours (structure data; images are not copied)
 - export full tour as a ZIP from the room list page
 - import full tour from an export ZIP (v2) or legacy JSON (v1)
@@ -165,9 +170,14 @@ and sets `NODE_ENV=production` and `PORT=3000`.
 - `/tour/:tourSlug` — full tour page
 - `/tour/:tourSlug/embed` — embed view
 
+Viewer URL options:
+
+- `#room=<room-slug>&pitch=<deg>&yaw=<deg>&hfov=<deg>` opens a room at a given view. The share button copies a link with the current view.
+- `?autoplay=1` starts the guided tour, which moves to the next room every 10 seconds (useful for kiosks and embeds).
+
 ## JSON API routes
 
-- `GET /api/tours` — list tours with counts and cover image
+- `GET /api/tours` — list public tours with counts and cover image
 - `GET /api/tours/:slug` — full tour data: tour, rooms, hotspots, scenes, firstScene
 
 ## Authentication and security (implemented behavior)

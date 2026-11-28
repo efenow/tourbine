@@ -196,3 +196,25 @@ Previously, users had to manually type numerical pitch/yaw values to place hotsp
 - All rooms are copied (name, slug, pitch/yaw, default flag, sort order) — images are **not** copied (user re-uploads); image_path is set to NULL so room cards clearly show "No image"
 - All hotspots that link two rooms within the same tour are duplicated with mapped room IDs
 - After duplication, the browser is redirected to the new tour's rooms page
+
+---
+
+## 🔗 Sharing and Viewer
+
+### ✅ Tour visibility (public / unlisted / private)
+**Status: Completed**
+
+Tours can be listed publicly, shared by link only, or limited to signed-in dashboard users. Visibility is kept on duplicate and export/import.
+
+### ✅ Deep links, guided autoplay, gyroscope, link previews
+**Status: Completed**
+
+- Links can open a specific room and camera view; the share button copies the current view
+- Play button (or `?autoplay=1`) cycles through rooms
+- Gyroscope toggle on touch devices
+- Open Graph / Twitter card tags on tour pages
+
+### Planned
+- Floor plan / minimap with room markers
+- Background audio per tour or room
+- Password-protected tours

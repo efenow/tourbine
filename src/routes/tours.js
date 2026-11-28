@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { publicLimiter } = require('../rate-limit');
 const db = require('../db');
-const { buildTourData } = require('../tour-data');
+const { buildTourData, canViewTour } = require('../tour-data');
 
 router.use(publicLimiter);
 
@@ -51,7 +51,7 @@ function recordView(req, tourId, roomId, isEmbed) {
 
 router.get('/:tourSlug', (req, res) => {
   const data = buildTourData(req.params.tourSlug);
-  if (!data) return res.status(404).render('error', { title: 'Not Found', status: 404, message: 'Tour not found' });
+  if (!data || !canViewTour(data.tour, !!req.user)) return res.status(404).render('error', { title: 'Not Found', status: 404, message: 'Tour not found' });
 
   const { tour, rooms, scenesObj, roomDataObj, firstScene, firstRoomId } = data;
   const roomId = firstRoomId || (firstScene ? parseInt(firstScene.replace('room-', ''), 10) : null);
@@ -65,13 +65,14 @@ router.get('/:tourSlug', (req, res) => {
     firstScene,
     firstRoomId,
     embedMode: false,
+    pageUrl: `${req.protocol}://${req.get('host')}${req.originalUrl.split('?')[0]}`,
     isAuthenticated: !!(req.session && req.session.userId)
   });
 });
 
 router.get('/:tourSlug/embed', (req, res) => {
   const data = buildTourData(req.params.tourSlug);
-  if (!data) return res.status(404).render('error', { title: 'Not Found', status: 404, message: 'Tour not found' });
+  if (!data || !canViewTour(data.tour, !!req.user)) return res.status(404).render('error', { title: 'Not Found', status: 404, message: 'Tour not found' });
 
   const { tour, rooms, scenesObj, roomDataObj, firstScene, firstRoomId } = data;
   const roomId = firstRoomId || (firstScene ? parseInt(firstScene.replace('room-', ''), 10) : null);
@@ -85,6 +86,7 @@ router.get('/:tourSlug/embed', (req, res) => {
     firstScene,
     firstRoomId,
     embedMode: true,
+    pageUrl: `${req.protocol}://${req.get('host')}/tour/${tour.slug}`,
     isAuthenticated: false
   });
 });

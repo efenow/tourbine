@@ -1348,6 +1348,111 @@ describe('API endpoints', () => {
   });
 });
 
+describe('Tour visibility and sharing metadata', () => {
+  let app, dbPath, agent;
+  const slugs = {};
+
+  async function createTour(name, visibility) {
+    const page = await agent.get('/dashboard/tours/new').expect(200);
+    await agent.post('/dashboard/tours').type('form')
+      .send({ _csrf: csrf(page.text), name, description: `${name} description`, visibility });
+    const dash = await agent.get('/dashboard').expect(200);
+    const m = dash.text.match(new RegExp(`href="/tour/([^"]+)"[^>]*>${name}<`));
+    expect(m).toBeTruthy();
+    return m[1];
+  }
+
+  beforeAll(async () => {
+    ({ app, dbPath } = makeApp());
+    agent = request.agent(app);
+    await doSetup(agent);
+    slugs.public = await createTour('Open Tour', 'public');
+    slugs.unlisted = await createTour('Hidden Link Tour', 'unlisted');
+    slugs.private = await createTour('Staff Only Tour', 'private');
+    slugs.bogus = await createTour('Bogus Visibility Tour', 'everyone');
+  });
+
+  afterAll(() => cleanupDb(dbPath));
+
+  test('anonymous tour list and API list only show public tours', async () => {
+    const page = await request(app).get('/').expect(200);
+    expect(page.text).toContain('Open Tour');
+    expect(page.text).toContain('Bogus Visibility Tour');
+    expect(page.text).not.toContain('Hidden Link Tour');
+    expect(page.text).not.toContain('Staff Only Tour');
+
+    const api = await request(app).get('/api/tours').expect(200);
+    const names = api.body.tours.map(t => t.name);
+    expect(names).toEqual(expect.arrayContaining(['Open Tour', 'Bogus Visibility Tour']));
+    expect(names).not.toContain('Hidden Link Tour');
+    expect(names).not.toContain('Staff Only Tour');
+  });
+
+  test('signed-in users see every tour on the list', async () => {
+    const page = await agent.get('/').expect(200);
+    expect(page.text).toContain('Hidden Link Tour');
+    expect(page.text).toContain('Staff Only Tour');
+  });
+
+  test('unlisted tours open by direct link but are not indexed', async () => {
+    const res = await request(app).get(`/tour/${slugs.unlisted}`).expect(200);
+    expect(res.text).toContain('noindex');
+    await request(app).get(`/tour/${slugs.unlisted}/embed`).expect(200);
+    await request(app).get(`/api/tours/${slugs.unlisted}`).expect(200);
+  });
+
+  test('private tours are hidden from anonymous visitors', async () => {
+    await request(app).get(`/tour/${slugs.private}`).expect(404);
+    await request(app).get(`/tour/${slugs.private}/embed`).expect(404);
+    await request(app).get(`/api/tours/${slugs.private}`).expect(404);
+  });
+
+  test('private tours open for signed-in users', async () => {
+    await agent.get(`/tour/${slugs.private}`).expect(200);
+    await agent.get(`/api/tours/${slugs.private}`).expect(200);
+  });
+
+  test('editing a tour updates visibility', async () => {
+    const db = require('../src/db');
+    const row = db.prepare('SELECT id FROM tours WHERE slug = ?').get(slugs.private);
+    const edit = await agent.get(`/dashboard/tours/${row.id}/edit`).expect(200);
+    expect(edit.text).toMatch(/value="private"\s+selected/);
+    await agent.post(`/dashboard/tours/${row.id}?_method=PUT`).type('form')
+      .send({ _csrf: csrf(edit.text), name: 'Staff Only Tour', visibility: 'public' });
+    await request(app).get(`/tour/${slugs.private}`).expect(200);
+  });
+
+  test('tour page has Open Graph tags', async () => {
+    const res = await request(app).get(`/tour/${slugs.public}`).expect(200);
+    expect(res.text).toContain('<meta property="og:title" content="Open Tour">');
+    expect(res.text).toContain('<meta property="og:description" content="Open Tour description">');
+    expect(res.text).toMatch(new RegExp(`<meta property="og:url" content="http://[^"]+/tour/${slugs.public}">`));
+    expect(res.text).not.toContain('noindex');
+  });
+
+  test('export carries visibility and import restores it', async () => {
+    const db = require('../src/db');
+    const row = db.prepare('SELECT id FROM tours WHERE slug = ?').get(slugs.unlisted);
+    const exported = await agent.get(`/dashboard/tours/${row.id}/export`)
+      .buffer(true).parse((res, cb) => {
+        const chunks = [];
+        res.on('data', c => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      }).expect(200);
+    const AdmZip = require('adm-zip');
+    const payload = JSON.parse(new AdmZip(exported.body).getEntry('tour.json').getData().toString('utf8'));
+    expect(payload.tour.visibility).toBe('unlisted');
+
+    const importPage = await agent.get('/dashboard/tours/import').expect(200);
+    await agent.post('/dashboard/tours/import')
+      .field('_csrf', csrf(importPage.text))
+      .attach('tour_file', exported.body, 'tour.tourbine.zip');
+    const imported = db.prepare("SELECT visibility FROM tours WHERE name = 'Hidden Link Tour' ORDER BY id DESC LIMIT 1").get();
+    expect(imported.visibility).toBe('unlisted');
+    expect(db.prepare("SELECT COUNT(*) AS c FROM tours WHERE name = 'Hidden Link Tour'").get().c).toBe(2);
+  });
+});
+
 // â”€â”€â”€ 12. 404 handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 describe('404 handler', () => {

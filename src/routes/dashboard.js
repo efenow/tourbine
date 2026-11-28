@@ -12,6 +12,7 @@ const upload = require('../upload');
 const slugify = require('slugify');
 const { isUserSetup, requireAuth, requireRole } = require('../auth');
 const { validateCsrfToken } = require('../csrf');
+const { normalizeVisibility } = require('../tour-data');
 
 const BCRYPT_ROUNDS = 12;
 const ROLE_SYSTEM_ADMIN = 'system_admin';
@@ -109,7 +110,8 @@ function unlinkFile(imagePath) {
 function addStoredFile(zip, storedPath, zipDir, name, state) {
   try {
     const filename = path.basename(String(storedPath || ''));
-    if (!filename || filename === '.' || filename === '..') return;
+    // Nothing stored is not an error; only an over-limit export returns false
+    if (!filename || filename === '.' || filename === '..') return true;
     const absolutePath = path.join(uploadsDir, filename);
     if (!fs.existsSync(absolutePath)) return true;
     const size = fs.statSync(absolutePath).size;
@@ -550,11 +552,12 @@ router.post('/tours', requireAdmin, (req, res) => {
     }
     const slug = uniqueTourSlug(name.trim());
     const cover_image_path = req.file ? 'uploads/' + req.file.filename : null;
-    db.prepare('INSERT INTO tours (name, slug, description, cover_image_path) VALUES (?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO tours (name, slug, description, cover_image_path, visibility) VALUES (?, ?, ?, ?, ?)').run(
       name.trim(),
       slug,
       description || '',
-      cover_image_path
+      cover_image_path,
+      normalizeVisibility(req.body.visibility)
     );
     res.redirect('/dashboard');
   });
@@ -677,11 +680,12 @@ router.post('/tours/import', requireAdmin, (req, res) => {
       }
       if (coverImagePath) createdFiles.push(coverImagePath);
 
-      const result = db.prepare('INSERT INTO tours (name, slug, description, cover_image_path) VALUES (?, ?, ?, ?)').run(
+      const result = db.prepare('INSERT INTO tours (name, slug, description, cover_image_path, visibility) VALUES (?, ?, ?, ?, ?)').run(
         tourName,
         newTourSlug,
         String(sourceTour.description || ''),
-        coverImagePath
+        coverImagePath,
+        normalizeVisibility(sourceTour.visibility)
       );
       const newTourId = result.lastInsertRowid;
       const roomIdBySourceSlug = new Map();
@@ -845,11 +849,12 @@ router.put('/tours/:id', requireAdmin, (req, res) => {
       if (cover_image_path) unlinkFile(cover_image_path);
       cover_image_path = 'uploads/' + req.file.filename;
     }
-    db.prepare('UPDATE tours SET name = ?, slug = ?, description = ?, cover_image_path = ? WHERE id = ?').run(
+    db.prepare('UPDATE tours SET name = ?, slug = ?, description = ?, cover_image_path = ?, visibility = ? WHERE id = ?').run(
       name.trim(),
       slug,
       description || '',
       cover_image_path,
+      normalizeVisibility(req.body.visibility),
       tour.id
     );
     res.redirect('/dashboard');
@@ -862,8 +867,8 @@ router.post('/tours/:id/duplicate', requireAdmin, (req, res) => {
   if (!original) return res.status(404).render('error', { title: 'Not Found', status: 404, message: 'Tour not found' });
 
   const newSlug = uniqueTourSlug('Copy of ' + original.name);
-  const insertTour = db.prepare('INSERT INTO tours (name, slug, description, cover_image_path) VALUES (?, ?, ?, NULL)');
-  const newTourId = insertTour.run('Copy of ' + original.name, newSlug, original.description || '').lastInsertRowid;
+  const insertTour = db.prepare('INSERT INTO tours (name, slug, description, cover_image_path, visibility) VALUES (?, ?, ?, NULL, ?)');
+  const newTourId = insertTour.run('Copy of ' + original.name, newSlug, original.description || '', normalizeVisibility(original.visibility)).lastInsertRowid;
 
   // Duplicate rooms (without image files — images must be re-uploaded)
   const rooms = db.prepare('SELECT * FROM rooms WHERE tour_id = ? ORDER BY sort_order ASC, created_at ASC').all(original.id);
@@ -964,7 +969,8 @@ router.get('/tours/:id/export', requireAdmin, (req, res) => {
     tour: {
       name: tour.name,
       description: tour.description || '',
-      slug: tour.slug
+      slug: tour.slug,
+      visibility: normalizeVisibility(tour.visibility)
     },
     rooms: rooms.map((room) => ({
       name: room.name,

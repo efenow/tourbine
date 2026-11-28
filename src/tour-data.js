@@ -34,9 +34,21 @@ function roomHasRenderableMedia(room) {
   return !!getLocalMediaPath(room);
 }
 
+const VISIBILITIES = ['public', 'unlisted', 'private'];
+
+function normalizeVisibility(value) {
+  return VISIBILITIES.includes(value) ? value : 'public';
+}
+
+// Unlisted tours open by direct link only; private tours need a dashboard login.
+function canViewTour(tour, isAuthenticated) {
+  return normalizeVisibility(tour.visibility) !== 'private' || !!isAuthenticated;
+}
+
 // Tours list with room counts and a cover image fallback, shared by the public
-// page and the JSON API so the two can never drift.
-function listTours() {
+// page and the JSON API so the two can never drift. Anonymous visitors only see
+// public tours; signed-in users see all of them.
+function listTours(includeHidden = false) {
   return db.prepare(`
     SELECT t.*,
       COUNT(r.id) AS room_count,
@@ -47,6 +59,7 @@ function listTours() {
       ) AS cover_image
     FROM tours t
     LEFT JOIN rooms r ON r.tour_id = t.id
+    ${includeHidden ? '' : "WHERE t.visibility = 'public'"}
     GROUP BY t.id
     ORDER BY t.created_at DESC
   `).all();
@@ -106,6 +119,7 @@ function buildTourData(tourSlug) {
     roomDataObj['room-' + room.id] = {
       id: room.id,
       name: room.name,
+      slug: room.slug,
       media_kind,
       media_path: media_path ? ('/' + media_path) : null,
       media_embed_url,
@@ -180,4 +194,4 @@ function buildTourData(tourSlug) {
   return { tour, rooms, hotspots, infoPoints, scenesObj, roomDataObj, firstScene, firstRoomId, defaultRoom };
 }
 
-module.exports = { buildTourData, listTours };
+module.exports = { buildTourData, listTours, canViewTour, normalizeVisibility, VISIBILITIES };

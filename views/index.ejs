@@ -31,7 +31,7 @@
               </div>
             <% } %>
             <div class="card-body">
-              <h5 class="card-title"><%= tour.name %></h5>
+              <h5 class="card-title"><%= tour.name %> <% if (tour.visibility === 'unlisted') { %><span class="badge text-bg-secondary ms-1"><i class="bi bi-link-45deg"></i> Unlisted</span><% } else if (tour.visibility === 'private') { %><span class="badge text-bg-dark ms-1"><i class="bi bi-lock"></i> Private</span><% } %></h5>
               <% if (tour.description) { %>
                 <p class="card-text text-muted"><%= tour.description %></p>
               <% } %>

@@ -1,6 +1,6 @@
 const express = require('express');
 const { publicLimiter } = require('../rate-limit');
-const { buildTourData, listTours } = require('../tour-data');
+const { buildTourData, listTours, canViewTour } = require('../tour-data');
 
 const router = express.Router();
 
@@ -12,7 +12,7 @@ router.get('/tours', (req, res) => {
 
 router.get('/tours/:slug', (req, res) => {
   const data = buildTourData(req.params.slug);
-  if (!data) return res.status(404).json({ error: 'Tour not found' });
+  if (!data || !canViewTour(data.tour, !!req.user)) return res.status(404).json({ error: 'Tour not found' });
 
   const { tour, rooms, hotspots, scenesObj, firstScene } = data;
   res.json({

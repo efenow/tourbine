@@ -4,6 +4,23 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><%= tour.name %> — Tourbine</title>
+  <%
+    const ogOrigin = new URL(pageUrl).origin;
+    const ogImageRoom = rooms.find(r => r.image_path);
+    const ogImagePath = tour.cover_image_path || (ogImageRoom && ogImageRoom.image_path);
+  %>
+  <% if (tour.visibility && tour.visibility !== 'public') { %>
+  <meta name="robots" content="noindex, nofollow">
+  <% } %>
+  <% if (tour.description) { %><meta name="description" content="<%= tour.description %>"><% } %>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="<%= tour.name %>">
+  <meta property="og:url" content="<%= pageUrl %>">
+  <% if (tour.description) { %><meta property="og:description" content="<%= tour.description %>"><% } %>
+  <% if (ogImagePath) { %>
+  <meta property="og:image" content="<%= ogOrigin %>/<%= ogImagePath %>">
+  <meta name="twitter:card" content="summary_large_image">
+  <% } %>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css">
   <style>
@@ -126,6 +143,12 @@
       font-size: 0.78rem; color: rgba(255,255,255,0.55);
       max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
+    @media (max-width: 420px) {
+      #toolbar { padding: 0.4rem 0.5rem; }
+      .tb-group { gap: 0.2rem; }
+      .tb-btn { width: 34px; height: 34px; font-size: 0.85rem; }
+      #current-room-name { display: none; }
+    }
     #collapse-icon { transition: transform 0.3s; }
     #bottom-ui.strip-hidden #collapse-icon { transform: rotate(180deg); }
 
@@ -246,6 +269,12 @@
         <button id="zoom-out-btn" class="tb-btn" title="Zoom out">
           <i class="bi bi-zoom-out"></i>
         </button>
+        <button id="gyro-btn" class="tb-btn" title="Look around by moving your device" hidden>
+          <i class="bi bi-phone"></i>
+        </button>
+        <button id="tour-play-btn" class="tb-btn" title="Play guided tour" hidden>
+          <i class="bi bi-play-fill"></i>
+        </button>
       </div>
 
       <!-- Centre: current room name -->
@@ -254,7 +283,7 @@
       <!-- Right controls -->
       <div class="tb-group">
         <% if (!embedMode) { %>
-        <button id="share-btn" class="tb-btn" title="Copy link">
+        <button id="share-btn" class="tb-btn" title="Copy link to this view">
           <i class="bi bi-share"></i>
         </button>
         <% } %>
@@ -323,6 +352,37 @@
     let stripHidden    = false;
     let viewer         = null;
     let currentRoomId  = FIRST_ROOM_ID ? `room-${FIRST_ROOM_ID}` : FIRST_SCENE;
+    const AUTOPLAY_DWELL_MS = 10000;
+    let autoplayTimer  = null;
+
+    // Deep link: #room=<slug>&pitch=<deg>&yaw=<deg>&hfov=<deg>
+    function parseDeepLink() {
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      const slug = params.get('room');
+      if (!slug) return null;
+      const key = Object.keys(ROOM_DATA).find(k => ROOM_DATA[k].slug === slug);
+      const card = key && document.querySelector(`.room-card[data-scene="${key}"]`);
+      if (!card || card.classList.contains('no-image')) return null;
+      const view = {};
+      for (const name of ['pitch', 'yaw', 'hfov']) {
+        const raw = params.get(name);
+        const value = raw === null || raw === '' ? NaN : Number(raw);
+        if (Number.isFinite(value)) view[name] = value;
+      }
+      return { key, view };
+    }
+
+    function roomLink(roomKey, withView) {
+      const room = ROOM_DATA[roomKey];
+      if (!room || !room.slug) return '';
+      const params = new URLSearchParams({ room: room.slug });
+      if (withView && viewer && panoramaEl.style.display !== 'none') {
+        params.set('pitch', viewer.getPitch().toFixed(1));
+        params.set('yaw', viewer.getYaw().toFixed(1));
+        params.set('hfov', viewer.getHfov().toFixed(1));
+      }
+      return '#' + params.toString();
+    }
 
     function setActive(roomKey) {
       document.querySelectorAll('.room-card').forEach(el => {
@@ -333,6 +393,8 @@
         document.getElementById('current-room-name').textContent = card.dataset.name;
         card.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
       }
+      const hash = roomLink(roomKey, false);
+      if (hash) history.replaceState(null, '', hash);
     }
 
     function hideFlatViewer() {
@@ -351,8 +413,10 @@
     function hidePannellum() {
       if (!viewer) return;
       viewer.stopAutoRotate();
+      viewer.stopOrientation();
       autorotating = false;
       document.getElementById('autorotate-btn').classList.remove('active');
+      document.getElementById('gyro-btn').classList.remove('active');
       panoramaEl.style.display = 'none';
     }
 
@@ -425,7 +489,7 @@
       return marker;
     }
 
-    function loadRoom(roomKey) {
+    function loadRoom(roomKey, view) {
       const room = ROOM_DATA[roomKey];
       if (!room) return;
       currentRoomId = roomKey;
@@ -434,6 +498,8 @@
       if (room.media_kind === '360_image' && room.media_path && SCENES[roomKey]) {
         hideFlatViewer();
         panoramaEl.style.display = 'block';
+        // A deep-linked view only applies on first load, before the viewer exists
+        if (view && !viewer) Object.assign(SCENES[roomKey], view);
         const v = ensureViewer(roomKey);
         if (v.getScene() !== roomKey) v.loadScene(roomKey);
         // Apply auto-rotate settings for this room
@@ -450,8 +516,15 @@
           v.startAutoRotate(room.auto_rotate_speed);
         }
         // Apply the author's default zoom (HFOV) for this room, if one was set
-        if (room.default_hfov != null) {
+        if (view && view.hfov != null) {
+          v.setHfov(view.hfov);
+        } else if (room.default_hfov != null) {
           v.setHfov(Number(room.default_hfov));
+        }
+        if (autoplayTimer && !autorotating) {
+          autorotating = true;
+          document.getElementById('autorotate-btn').classList.add('active');
+          v.startAutoRotate(room.auto_rotate_speed);
         }
         return;
       }
@@ -509,12 +582,66 @@
       showFlatViewerNode(empty);
     }
 
-    if (currentRoomId) loadRoom(currentRoomId);
+    const deepLink = parseDeepLink();
+    if (deepLink) loadRoom(deepLink.key, deepLink.view);
+    else if (currentRoomId) loadRoom(currentRoomId);
 
     /* ── Room card clicks ────────────────────────── */
     document.querySelectorAll('.room-card:not(.no-image)').forEach(el => {
-      el.addEventListener('click', () => loadRoom(el.dataset.scene));
+      el.addEventListener('click', () => {
+        stopAutoplay();
+        loadRoom(el.dataset.scene);
+      });
     });
+
+    /* ── Guided tour (autoplay through rooms) ────── */
+    const playBtn = document.getElementById('tour-play-btn');
+    const playableKeys = Array.from(document.querySelectorAll('.room-card:not(.no-image)')).map(el => el.dataset.scene);
+
+    function startAutoplay() {
+      if (autoplayTimer || playableKeys.length < 2) return;
+      playBtn.classList.add('active');
+      playBtn.querySelector('i').className = 'bi bi-pause-fill';
+      playBtn.title = 'Pause guided tour';
+      autoplayTimer = setInterval(() => {
+        const next = playableKeys[(playableKeys.indexOf(currentRoomId) + 1) % playableKeys.length];
+        loadRoom(next);
+      }, AUTOPLAY_DWELL_MS);
+      loadRoom(currentRoomId);
+    }
+
+    function stopAutoplay() {
+      if (!autoplayTimer) return;
+      clearInterval(autoplayTimer);
+      autoplayTimer = null;
+      playBtn.classList.remove('active');
+      playBtn.querySelector('i').className = 'bi bi-play-fill';
+      playBtn.title = 'Play guided tour';
+    }
+
+    if (playableKeys.length >= 2) {
+      playBtn.hidden = false;
+      playBtn.addEventListener('click', () => (autoplayTimer ? stopAutoplay() : startAutoplay()));
+      // ?autoplay=1 starts the guided tour on load (kiosks, embeds)
+      if (new URLSearchParams(window.location.search).get('autoplay') === '1') startAutoplay();
+    }
+
+    /* ── Gyroscope (device orientation) ──────────── */
+    const gyroBtn = document.getElementById('gyro-btn');
+    if ('DeviceOrientationEvent' in window && window.matchMedia('(pointer: coarse)').matches) {
+      gyroBtn.hidden = false;
+      gyroBtn.addEventListener('click', () => {
+        if (!viewer || panoramaEl.style.display === 'none') return;
+        if (viewer.isOrientationActive()) viewer.stopOrientation();
+        else viewer.startOrientation();
+        // startOrientation may wait on an iOS permission prompt
+        setTimeout(() => gyroBtn.classList.toggle('active', viewer.isOrientationActive()), 500);
+      });
+      // Dragging the panorama turns orientation off inside Pannellum
+      panoramaEl.addEventListener('touchend', () => {
+        if (viewer) gyroBtn.classList.toggle('active', viewer.isOrientationActive());
+      });
+    }
 
     /* ── Collapse / expand filmstrip ─────────────── */
     document.getElementById('collapse-btn').addEventListener('click', () => {
@@ -560,7 +687,8 @@
     const shareBtn = document.getElementById('share-btn');
     if (shareBtn) {
       shareBtn.addEventListener('click', () => {
-        navigator.clipboard.writeText(window.location.href).then(() => {
+        const url = window.location.href.split('#')[0] + roomLink(currentRoomId, true);
+        navigator.clipboard.writeText(url).then(() => {
           const icon = shareBtn.querySelector('i');
           icon.className = 'bi bi-check2';
           setTimeout(() => { icon.className = 'bi bi-share'; }, 2000);

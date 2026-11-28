@@ -6,7 +6,7 @@ const { listTours } = require('../tour-data');
 router.use(publicLimiter);
 
 router.get('/', (req, res) => {
-  res.render('index', { title: 'Tours', tours: listTours() });
+  res.render('index', { title: 'Tours', tours: listTours(!!req.user) });
 });
 
 module.exports = router;
