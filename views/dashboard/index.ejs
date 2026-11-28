@@ -70,6 +70,7 @@
               <tr>
                 <td>
                   <a href="/tour/<%= tour.slug %>" class="text-decoration-none fw-semibold"><%= tour.name %></a>
+                  <% if (tour.visibility === 'unlisted') { %><span class="badge text-bg-secondary ms-1"><i class="bi bi-link-45deg"></i> Unlisted</span><% } else if (tour.visibility === 'private') { %><span class="badge text-bg-dark ms-1"><i class="bi bi-lock"></i> Private</span><% } %>
                   <% if (tour.description) { %>
                     <div class="text-muted small"><%= tour.description.substring(0, 60) %><%= tour.description.length > 60 ? '…' : '' %></div>
                   <% } %>

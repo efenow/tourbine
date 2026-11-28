@@ -112,6 +112,7 @@ addColumn('hotspots', 'url', 'TEXT DEFAULT NULL');
 addColumn('hotspots', 'is_external', 'INTEGER DEFAULT 0');
 addColumn('rooms', 'default_hfov', 'REAL DEFAULT NULL');
 addColumn('users', 'session_version', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('tours', 'visibility', "TEXT NOT NULL DEFAULT 'public'");
 
 // Make hotspots.to_room_id nullable so external (URL) hotspots can store NULL.
 // Fresh installs get the nullable column via CREATE TABLE above; existing
