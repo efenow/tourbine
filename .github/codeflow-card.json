@@ -714,6 +714,108 @@
           "total": 4
         }
       ]
+    },
+    {
+      "at": "2026-11-28T18:04:27.932Z",
+      "sha": "318a0991ea60dc1a6fdde862819894cfff9ade52",
+      "pr": null,
+      "actor": "efenow",
+      "files": 26,
+      "functions": 57,
+      "loc": 11851,
+      "languages": 7,
+      "topLanguages": [
+        {
+          "ext": "json",
+          "pct": 51,
+          "lines": 6078
+        },
+        {
+          "ext": "js",
+          "pct": 34,
+          "lines": 4068
+        },
+        {
+          "ext": "license",
+          "pct": 6,
+          "lines": 675
+        },
+        {
+          "ext": "md",
+          "pct": 5,
+          "lines": 622
+        },
+        {
+          "ext": "yml",
+          "pct": 2,
+          "lines": 236
+        }
+      ],
+      "dead": 0,
+      "deadPct": 0,
+      "circular": 0,
+      "godObjects": 1,
+      "avgCoupling": 0.7,
+      "securityIssues": 22,
+      "patterns": 5,
+      "duplicates": 0,
+      "layerViolations": 0,
+      "connections": 18,
+      "avgFnLines": 15.8,
+      "longestFn": 16,
+      "testFiles": 1,
+      "testRatio": 3.8,
+      "topFolders": [
+        {
+          "name": "root",
+          "count": 12
+        },
+        {
+          "name": "src",
+          "count": 10
+        },
+        {
+          "name": "public",
+          "count": 2
+        },
+        {
+          "name": ".serena",
+          "count": 1
+        },
+        {
+          "name": "tests",
+          "count": 1
+        }
+      ],
+      "folders": 5,
+      "grade": "C",
+      "score": 77,
+      "topBlast": {
+        "path": "src/tour-data.js",
+        "direct": 4,
+        "transitive": 4,
+        "total": 8
+      },
+      "fragility": [
+        {
+          "path": "src/tour-data.js",
+          "direct": 4,
+          "transitive": 4,
+          "total": 8
+        },
+        {
+          "path": "src/auth.js",
+          "direct": 2,
+          "transitive": 2,
+          "total": 4
+        },
+        {
+          "path": "src/csrf.js",
+          "direct": 2,
+          "transitive": 2,
+          "total": 4
+        }
+      ]
     }
   ]
 }
