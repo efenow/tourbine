@@ -18,7 +18,7 @@ function detectMediaExtension(buffer) {
   if (buffer.subarray(0, 8).equals(Buffer.from('\x89PNG\r\n\x1a\n', 'binary'))) return '.png';
   if (buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP') return '.webp';
   if (buffer.subarray(0, 4).toString() === 'OggS') return '.ogg';
-  if (buffer.subarray(0, 4).toString() === '\x1a\x45\xdf\xa3') return '.webm';
+  if (buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return '.webm';
   if (buffer.length >= 12 && buffer.subarray(4, 8).toString() === 'ftyp') {
     return buffer.subarray(8, 12).toString() === 'qt  ' ? '.mov' : '.mp4';
   }

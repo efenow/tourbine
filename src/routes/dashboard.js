@@ -70,7 +70,8 @@ function makeSlug(text) {
 }
 
 function uniqueTourSlug(name, excludeId = null) {
-  let base = makeSlug(name);
+  // Names with no Latin letters or digits slugify to '' and would be unreachable.
+  let base = makeSlug(name) || 'tour';
   let slug = base;
   let i = 1;
   while (true) {
@@ -82,7 +83,7 @@ function uniqueTourSlug(name, excludeId = null) {
 }
 
 function uniqueRoomSlug(tourId, name, excludeId = null) {
-  let base = makeSlug(name);
+  let base = makeSlug(name) || 'room';
   let slug = base;
   let i = 1;
   while (true) {
@@ -123,9 +124,11 @@ function addStoredFile(zip, storedPath, zipDir, name, state) {
   }
 }
 
+// Match the name without its extension exactly, so `media/rooms/hall` never
+// picks up `media/rooms/hall-2.jpg`.
 function findMediaKey(mediaFiles, prefix) {
   for (const key of mediaFiles.keys()) {
-    if (key.startsWith(prefix)) return key;
+    if (key.slice(0, key.length - path.extname(key).length) === prefix) return key;
   }
   return null;
 }
@@ -1010,7 +1013,8 @@ router.get('/tours/:id/export', requireAdmin, (req, res) => {
 
   for (const room of rooms) {
     const mediaPath = room.media_path || room.image_path;
-    if (mediaPath && (room.media_kind === '360_image' || room.media_kind === 'still_image' || room.media_kind === 'local_video')) {
+    const kind = normalizeMediaKind(room.media_kind, MEDIA_360_IMAGE);
+    if (mediaPath && (isImageKind(kind) || kind === MEDIA_LOCAL_VIDEO)) {
       if (!addStoredFile(zip, mediaPath, 'media/rooms', room.slug, exportState)) {
         return res.status(413).render('error', { title: 'Export too large', status: 413, message: 'Tour export exceeds the size limit.' });
       }
@@ -1164,36 +1168,24 @@ router.put('/tours/:tourId/rooms/:roomId', requireAdmin, (req, res, next) => {
     const slug = uniqueRoomSlug(tour.id, name.trim(), room.id);
     const currentMediaKind = normalizeMediaKind(room.media_kind, MEDIA_360_IMAGE);
     const mediaKind = normalizeMediaKind(media_kind, currentMediaKind);
-    let mediaPath = room.media_path || room.image_path || null;
-    let mediaEmbedUrl = room.media_embed_url || null;
+    const oldMediaPath = room.media_path || room.image_path || null;
+    let mediaPath = oldMediaPath;
+    let mediaEmbedUrl = null;
 
-    if (req.file) {
-      if (mediaPath) unlinkFile(mediaPath);
+    // Validate before touching files, so a rejected edit never deletes the
+    // room's current media.
+    if (isExternalVideoKind(mediaKind) || isEmbedKind(mediaKind)) {
+      mediaEmbedUrl = isEmbedKind(mediaKind)
+        ? normalizeEmbedUrl(embed_url)
+        : normalizeExternalVideoUrl(mediaKind, external_video_url);
+      if (req.file) unlinkFile('uploads/' + req.file.filename);
+      if (!mediaEmbedUrl) {
+        const msg = isEmbedKind(mediaKind) ? 'Please provide a valid http/https embed URL.' : 'Please provide a valid YouTube or Vimeo URL.';
+        return res.render('dashboard/room-form', getRoomFormContext(tour, room, msg));
+      }
+      mediaPath = null;
+    } else if (req.file) {
       mediaPath = 'uploads/' + req.file.filename;
-    }
-
-    if (isExternalVideoKind(mediaKind)) {
-      if (mediaPath) {
-        unlinkFile(mediaPath);
-        mediaPath = null;
-      }
-      mediaEmbedUrl = normalizeExternalVideoUrl(mediaKind, external_video_url);
-      if (!mediaEmbedUrl) {
-        if (req.file) unlinkFile('uploads/' + req.file.filename);
-        return res.render('dashboard/room-form', getRoomFormContext(tour, room, 'Please provide a valid YouTube or Vimeo URL.'));
-      }
-    } else if (isEmbedKind(mediaKind)) {
-      if (mediaPath) {
-        unlinkFile(mediaPath);
-        mediaPath = null;
-      }
-      mediaEmbedUrl = normalizeEmbedUrl(embed_url);
-      if (!mediaEmbedUrl) {
-        if (req.file) unlinkFile('uploads/' + req.file.filename);
-        return res.render('dashboard/room-form', getRoomFormContext(tour, room, 'Please provide a valid http/https embed URL.'));
-      }
-    } else {
-      mediaEmbedUrl = null;
     }
 
     const imagePath = isImageKind(mediaKind) ? mediaPath : null;
@@ -1217,6 +1209,7 @@ router.put('/tours/:tourId/rooms/:roomId', requireAdmin, (req, res, next) => {
       toNumber(default_hfov, null),
       room.id
     );
+    if (oldMediaPath && oldMediaPath !== mediaPath) unlinkFile(oldMediaPath);
 
     res.redirect(`/dashboard/tours/${tour.id}/rooms/${room.id}/edit`);
   });
@@ -1313,6 +1306,18 @@ router.post('/tours/:tourId/rooms/:roomId/info-points', requireAdmin, (req, res)
   res.redirect(`/dashboard/tours/${tour.id}/rooms/${room.id}/edit`);
 });
 
+// Renumber the whole tour while swapping, so rooms that share a sort_order
+// (imports, legacy rows) still move.
+const moveRoom = db.transaction((tourId, roomId, delta) => {
+  const rooms = db.prepare('SELECT id FROM rooms WHERE tour_id = ? ORDER BY sort_order ASC, created_at ASC, id ASC').all(tourId);
+  const idx = rooms.findIndex(r => r.id === roomId);
+  const target = idx + delta;
+  if (idx < 0 || target < 0 || target >= rooms.length) return;
+  [rooms[idx], rooms[target]] = [rooms[target], rooms[idx]];
+  const update = db.prepare('UPDATE rooms SET sort_order = ? WHERE id = ?');
+  rooms.forEach((r, i) => update.run(i + 1, r.id));
+});
+
 // POST /dashboard/tours/:tourId/rooms/:roomId/move-up
 router.post('/tours/:tourId/rooms/:roomId/move-up', requireAdmin, (req, res) => {
   const tour = db.prepare('SELECT * FROM tours WHERE id = ?').get(req.params.tourId);
@@ -1320,13 +1325,7 @@ router.post('/tours/:tourId/rooms/:roomId/move-up', requireAdmin, (req, res) => 
   const room = db.prepare('SELECT * FROM rooms WHERE id = ? AND tour_id = ?').get(req.params.roomId, tour.id);
   if (!room) return res.status(404).render('error', { title: 'Not Found', status: 404, message: 'Room not found' });
 
-  const rooms = db.prepare('SELECT * FROM rooms WHERE tour_id = ? ORDER BY sort_order ASC, created_at ASC').all(tour.id);
-  const idx = rooms.findIndex(r => r.id === room.id);
-  if (idx > 0) {
-    const prev = rooms[idx - 1];
-    db.prepare('UPDATE rooms SET sort_order = ? WHERE id = ?').run(prev.sort_order, room.id);
-    db.prepare('UPDATE rooms SET sort_order = ? WHERE id = ?').run(room.sort_order, prev.id);
-  }
+  moveRoom(tour.id, room.id, -1);
   res.redirect(`/dashboard/tours/${tour.id}/rooms`);
 });
 
@@ -1337,13 +1336,7 @@ router.post('/tours/:tourId/rooms/:roomId/move-down', requireAdmin, (req, res) =
   const room = db.prepare('SELECT * FROM rooms WHERE id = ? AND tour_id = ?').get(req.params.roomId, tour.id);
   if (!room) return res.status(404).render('error', { title: 'Not Found', status: 404, message: 'Room not found' });
 
-  const rooms = db.prepare('SELECT * FROM rooms WHERE tour_id = ? ORDER BY sort_order ASC, created_at ASC').all(tour.id);
-  const idx = rooms.findIndex(r => r.id === room.id);
-  if (idx < rooms.length - 1) {
-    const next = rooms[idx + 1];
-    db.prepare('UPDATE rooms SET sort_order = ? WHERE id = ?').run(next.sort_order, room.id);
-    db.prepare('UPDATE rooms SET sort_order = ? WHERE id = ?').run(room.sort_order, next.id);
-  }
+  moveRoom(tour.id, room.id, 1);
   res.redirect(`/dashboard/tours/${tour.id}/rooms`);
 });
 

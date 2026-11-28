@@ -1364,3 +1364,127 @@ describe('404 handler', () => {
     expect(res.text).toContain('Not Found');
   });
 });
+
+// ─── Regression tests for fixed bugs ─────────────────────────────────────────
+
+describe('Regressions', () => {
+  let app, dbPath, agent, db, tourId;
+
+  async function token(url = '/dashboard/tours/new') {
+    return csrf((await agent.get(url).expect(200)).text);
+  }
+
+  beforeAll(async () => {
+    ({ app, dbPath } = makeApp());
+    db = require('../src/db');
+    agent = request.agent(app);
+    await doSetup(agent);
+    const t1 = await token();
+    await agent.post('/dashboard/tours').type('form').send({ _csrf: t1, name: 'Reg Tour' }).expect(302);
+    tourId = db.prepare("SELECT id FROM tours WHERE name = 'Reg Tour'").get().id;
+  });
+
+  afterAll(() => cleanupDb(dbPath));
+
+  test('WebM magic bytes are detected', () => {
+    const upload = require('../src/upload');
+    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
+    expect(upload.detectMediaExtension(webm)).toBe('.webm');
+    expect(upload.isValidMediaBuffer(webm, 'video/webm')).toBe(true);
+  });
+
+  test('tour and room names without Latin characters get a usable slug', async () => {
+    const t2 = await token();
+    await agent.post('/dashboard/tours').type('form').send({ _csrf: t2, name: '日本' }).expect(302);
+    const tour = db.prepare("SELECT * FROM tours WHERE name = '日本'").get();
+    expect(tour.slug).toBe('tour');
+    await request(app).get('/tour/tour').expect(200);
+
+    const t3 = await token();
+    await agent.post(`/dashboard/tours/${tour.id}/rooms`).type('form')
+      .send({ _csrf: t3, name: '部屋' }).expect(302);
+    expect(db.prepare('SELECT slug FROM rooms WHERE tour_id = ?').get(tour.id).slug).toBe('room');
+  });
+
+  test('rejected room edit keeps the existing media file', async () => {
+    const t4 = await token();
+    await agent.post(`/dashboard/tours/${tourId}/rooms`)
+      .field('_csrf', t4)
+      .field('name', 'Keep Media')
+      .field('media_kind', '360_image')
+      .attach('media_file', fakeImageBuffer, { filename: 'a.png', contentType: 'image/png' })
+      .expect(302);
+    const room = db.prepare("SELECT * FROM rooms WHERE name = 'Keep Media'").get();
+    const file = path.join(process.env.UPLOADS_DIR, path.basename(room.media_path));
+    expect(fs.existsSync(file)).toBe(true);
+
+    const t5 = await token();
+    const res = await agent.post(`/dashboard/tours/${tourId}/rooms/${room.id}?_method=PUT`)
+      .field('_csrf', t5)
+      .field('name', 'Keep Media')
+      .field('media_kind', 'youtube_video')
+      .field('external_video_url', 'not a url')
+      .expect(200);
+    expect(res.text).toContain('valid YouTube or Vimeo URL');
+    expect(fs.existsSync(file)).toBe(true);
+    expect(db.prepare('SELECT media_path FROM rooms WHERE id = ?').get(room.id).media_path).toBe(room.media_path);
+
+    // A successful replacement removes the old file only after the update.
+    const t6 = await token();
+    await agent.post(`/dashboard/tours/${tourId}/rooms/${room.id}?_method=PUT`)
+      .field('_csrf', t6)
+      .field('name', 'Keep Media')
+      .field('media_kind', '360_image')
+      .attach('media_file', fakeImageBuffer, { filename: 'b.png', contentType: 'image/png' })
+      .expect(302);
+    const updated = db.prepare('SELECT media_path FROM rooms WHERE id = ?').get(room.id).media_path;
+    expect(updated).not.toBe(room.media_path);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(fs.existsSync(path.join(process.env.UPLOADS_DIR, path.basename(updated)))).toBe(true);
+  });
+
+  test('move-up works when rooms share a sort_order', async () => {
+    const t7 = await token();
+    await agent.post('/dashboard/tours').type('form').send({ _csrf: t7, name: 'Tie Tour' }).expect(302);
+    const tie = db.prepare("SELECT id FROM tours WHERE name = 'Tie Tour'").get().id;
+    for (const name of ['T1', 'T2']) {
+      const t8 = await token();
+      await agent.post(`/dashboard/tours/${tie}/rooms`).type('form').send({ _csrf: t8, name }).expect(302);
+    }
+    db.prepare('UPDATE rooms SET sort_order = 5 WHERE tour_id = ?').run(tie);
+    const t2 = db.prepare("SELECT id FROM rooms WHERE name = 'T2' AND tour_id = ?").get(tie).id;
+    const t9 = await token();
+    await agent.post(`/dashboard/tours/${tie}/rooms/${t2}/move-up`).type('form').send({ _csrf: t9 }).expect(302);
+    const order = db.prepare('SELECT name FROM rooms WHERE tour_id = ? ORDER BY sort_order ASC, created_at ASC').all(tie).map(r => r.name);
+    expect(order).toEqual(['T2', 'T1']);
+  });
+
+  test('import maps media to the right room when one slug prefixes another', async () => {
+    const AdmZip = require('adm-zip');
+    const png = (n) => Buffer.concat([fakeImageBuffer, Buffer.from([n])]);
+    const zip = new AdmZip();
+    zip.addFile('tour.json', Buffer.from(JSON.stringify({
+      format: 'tourbine-tour-export-v2',
+      tour: { name: 'Prefix Tour' },
+      rooms: [
+        { name: 'Hall', slug: 'hall', media_kind: '360_image', sort_order: 1 },
+        { name: 'Hall 2', slug: 'hall-2', media_kind: '360_image', sort_order: 2 }
+      ]
+    })));
+    // hall-2 first so a prefix match on "hall" would pick it up
+    zip.addFile('media/rooms/hall-2.png', png(2));
+    zip.addFile('media/rooms/hall.png', png(1));
+    const t10 = await token('/dashboard/tours/import');
+    await agent.post('/dashboard/tours/import')
+      .field('_csrf', t10)
+      .attach('tour_file', zip.toBuffer(), { filename: 'prefix.zip', contentType: 'application/zip' })
+      .expect(302);
+    const rooms = db.prepare(
+      "SELECT r.name, r.media_path FROM rooms r JOIN tours t ON t.id = r.tour_id WHERE t.name = 'Prefix Tour'"
+    ).all();
+    for (const r of rooms) {
+      const last = fs.readFileSync(path.join(process.env.UPLOADS_DIR, path.basename(r.media_path))).at(-1);
+      expect(last).toBe(r.name === 'Hall' ? 1 : 2);
+    }
+  });
+});
