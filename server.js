@@ -19,9 +19,6 @@ app.set('views', path.join(__dirname, 'views'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(methodOverride('_method'));
-app.use('/uploads', express.static(process.env.UPLOADS_DIR || path.join(__dirname, 'public', 'uploads')));
-app.use(express.static(path.join(__dirname, 'public')));
-
 // Security headers: prevent MIME sniffing on served assets (incl. user uploads)
 // and keep same-origin URLs (which may carry a CSRF token) out of referers.
 app.use((_req, res, next) => {
@@ -29,6 +26,9 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'same-origin');
   next();
 });
+
+app.use('/uploads', express.static(process.env.UPLOADS_DIR || path.join(__dirname, 'public', 'uploads')));
+app.use(express.static(path.join(__dirname, 'public')));
 
 // Ensure a random session secret is persisted in the DB
 function getOrCreateSessionSecret() {
