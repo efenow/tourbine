@@ -1452,6 +1452,20 @@ describe('Regressions', () => {
     expect(fs.existsSync(path.join(process.env.UPLOADS_DIR, path.basename(updated)))).toBe(true);
   });
 
+  test('uploaded room media is served from UPLOADS_DIR at /uploads/<file>', async () => {
+    const t = await token();
+    await agent.post(`/dashboard/tours/${tourId}/rooms`)
+      .field('_csrf', t)
+      .field('name', 'Served Media')
+      .field('media_kind', '360_image')
+      .attach('media_file', fakeImageBuffer, { filename: 'served.png', contentType: 'image/png' })
+      .expect(302);
+    const room = db.prepare("SELECT media_path FROM rooms WHERE name = 'Served Media'").get();
+    expect(room.media_path).toMatch(/^uploads\/.+\.png$/);
+    const res = await request(app).get(`/${room.media_path}`).buffer(true).expect(200);
+    expect(Buffer.compare(res.body, fakeImageBuffer)).toBe(0);
+  });
+
   test('move-up works when rooms share a sort_order', async () => {
     const t7 = await token();
     await agent.post('/dashboard/tours').type('form').send({ _csrf: t7, name: 'Tie Tour' }).expect(302);
