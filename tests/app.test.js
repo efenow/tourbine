@@ -1464,6 +1464,7 @@ describe('Regressions', () => {
     expect(room.media_path).toMatch(/^uploads\/.+\.png$/);
     const res = await request(app).get(`/${room.media_path}`).buffer(true).expect(200);
     expect(Buffer.compare(res.body, fakeImageBuffer)).toBe(0);
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
   });
 
   test('move-up works when rooms share a sort_order', async () => {
