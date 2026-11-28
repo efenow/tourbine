@@ -1386,11 +1386,20 @@ describe('Regressions', () => {
 
   afterAll(() => cleanupDb(dbPath));
 
-  test('WebM magic bytes are detected', () => {
+  test('WebM is detected by EBML DocType; Matroska is not WebM', () => {
     const upload = require('../src/upload');
-    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
-    expect(upload.detectMediaExtension(webm)).toBe('.webm');
-    expect(upload.isValidMediaBuffer(webm, 'video/webm')).toBe(true);
+    const ebml = (docType) => {
+      const body = Buffer.concat([
+        Buffer.from([0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81, 0x01, 0x42, 0xf2, 0x81, 0x04, 0x42, 0xf3, 0x81, 0x08]),
+        Buffer.from([0x42, 0x82, 0x80 | docType.length]), Buffer.from(docType, 'ascii'),
+        Buffer.from([0x42, 0x87, 0x81, 0x02, 0x42, 0x85, 0x81, 0x02])
+      ]);
+      return Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x80 | body.length]), body, Buffer.alloc(16)]);
+    };
+    expect(upload.detectMediaExtension(ebml('webm'))).toBe('.webm');
+    expect(upload.isValidMediaBuffer(ebml('webm'), 'video/webm')).toBe(true);
+    expect(upload.detectMediaExtension(ebml('matroska'))).toBeNull();
+    expect(upload.isValidMediaBuffer(ebml('matroska'), 'video/webm')).toBeFalsy();
   });
 
   test('tour and room names without Latin characters get a usable slug', async () => {
@@ -1486,5 +1495,30 @@ describe('Regressions', () => {
       const last = fs.readFileSync(path.join(process.env.UPLOADS_DIR, path.basename(r.media_path))).at(-1);
       expect(last).toBe(r.name === 'Hall' ? 1 : 2);
     }
+  });
+
+  test('import keeps an empty source slug as its own key and finds `media/rooms/.png`', async () => {
+    const AdmZip = require('adm-zip');
+    const zip = new AdmZip();
+    zip.addFile('tour.json', Buffer.from(JSON.stringify({
+      format: 'tourbine-tour-export-v2',
+      tour: { name: 'Empty Slug Tour' },
+      rooms: [
+        { name: 'Blank', slug: '', media_kind: '360_image', sort_order: 1 },
+        { name: 'Other', slug: 'other', media_kind: '360_image', sort_order: 2 }
+      ],
+      hotspots: [{ from_room_slug: '', to_room_slug: 'other', pitch: 1, yaw: 2, text: 'to other' }]
+    })));
+    zip.addFile('media/rooms/.png', fakeImageBuffer);
+    const t11 = await token('/dashboard/tours/import');
+    await agent.post('/dashboard/tours/import')
+      .field('_csrf', t11)
+      .attach('tour_file', zip.toBuffer(), { filename: 'empty.zip', contentType: 'application/zip' })
+      .expect(302);
+    const blank = db.prepare(
+      "SELECT r.* FROM rooms r JOIN tours t ON t.id = r.tour_id WHERE t.name = 'Empty Slug Tour' AND r.name = 'Blank'"
+    ).get();
+    expect(blank.media_path).toMatch(/^uploads\/.+\.png$/);
+    expect(db.prepare('SELECT COUNT(*) AS c FROM hotspots WHERE from_room_id = ?').get(blank.id).c).toBe(1);
   });
 });

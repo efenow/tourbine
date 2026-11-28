@@ -12,13 +12,30 @@ const EXTENSIONS = {
   'video/quicktime': '.mov'
 };
 
+// WebM and Matroska share the EBML signature; only the DocType element (ID
+// 0x4282) inside the header tells them apart.
+function ebmlDocType(buffer) {
+  const header = buffer.subarray(0, 64);
+  const idx = header.indexOf(Buffer.from([0x42, 0x82]));
+  if (idx < 0 || idx + 2 >= header.length) return null;
+  const first = header[idx + 2];
+  let len = 1;
+  while (len <= 8 && !(first & (0x80 >> (len - 1)))) len++;
+  if (len > 8) return null;
+  let size = first & (0xff >> len);
+  for (let i = 1; i < len; i++) size = size * 256 + header[idx + 2 + i];
+  const start = idx + 2 + len;
+  if (start + size > header.length) return null;
+  return header.subarray(start, start + size).toString('ascii');
+}
+
 function detectMediaExtension(buffer) {
   if (!buffer || buffer.length < 4) return null;
   if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return '.jpg';
   if (buffer.subarray(0, 8).equals(Buffer.from('\x89PNG\r\n\x1a\n', 'binary'))) return '.png';
   if (buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP') return '.webp';
   if (buffer.subarray(0, 4).toString() === 'OggS') return '.ogg';
-  if (buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return '.webm';
+  if (buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return ebmlDocType(buffer) === 'webm' ? '.webm' : null;
   if (buffer.length >= 12 && buffer.subarray(4, 8).toString() === 'ftyp') {
     return buffer.subarray(8, 12).toString() === 'qt  ' ? '.mov' : '.mp4';
   }

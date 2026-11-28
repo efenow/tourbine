@@ -128,7 +128,8 @@ function addStoredFile(zip, storedPath, zipDir, name, state) {
 // picks up `media/rooms/hall-2.jpg`.
 function findMediaKey(mediaFiles, prefix) {
   for (const key of mediaFiles.keys()) {
-    if (key.slice(0, key.length - path.extname(key).length) === prefix) return key;
+    // Regex, not path.extname: extname('.png') is '' but an empty slug exports as `media/rooms/.png`.
+    if (key.replace(/\.[^./]*$/, '') === prefix) return key;
   }
   return null;
 }
@@ -731,7 +732,7 @@ router.post('/tours/import', requireAdmin, (req, res) => {
           toNumber(sourceRoom.auto_rotate_speed, 1.0)
         );
 
-        roomIdBySourceSlug.set(String(sourceRoom.slug || roomSlug), roomInsert.lastInsertRowid);
+        roomIdBySourceSlug.set(sourceRoom.slug == null ? roomSlug : String(sourceRoom.slug), roomInsert.lastInsertRowid);
       }
 
       for (const hs of sourceHotspots) {
