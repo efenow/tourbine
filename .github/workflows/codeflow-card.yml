@@ -17,3 +17,4 @@ jobs:
       - uses: braedonsaunders/codeflow/card@v1
         with:
           receipts: true
+          exclude: 'tests/**'
