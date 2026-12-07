@@ -914,6 +914,104 @@
           "total": 4
         }
       ]
+    },
+    {
+      "at": "2026-12-07T13:14:01.222Z",
+      "sha": "0aa21d9adae353c5e80fb192973c6c99d9ceb85b",
+      "pr": null,
+      "actor": "efenow",
+      "files": 25,
+      "functions": 50,
+      "loc": 10206,
+      "languages": 7,
+      "topLanguages": [
+        {
+          "ext": "json",
+          "pct": 60,
+          "lines": 6078
+        },
+        {
+          "ext": "js",
+          "pct": 24,
+          "lines": 2423
+        },
+        {
+          "ext": "license",
+          "pct": 7,
+          "lines": 675
+        },
+        {
+          "ext": "md",
+          "pct": 6,
+          "lines": 622
+        },
+        {
+          "ext": "yml",
+          "pct": 2,
+          "lines": 236
+        }
+      ],
+      "dead": 0,
+      "deadPct": 0,
+      "circular": 0,
+      "godObjects": 1,
+      "avgCoupling": 0.6,
+      "securityIssues": 0,
+      "patterns": 5,
+      "duplicates": 0,
+      "layerViolations": 0,
+      "connections": 16,
+      "avgFnLines": 15.8,
+      "longestFn": 16,
+      "testFiles": 0,
+      "testRatio": 0,
+      "topFolders": [
+        {
+          "name": "root",
+          "count": 12
+        },
+        {
+          "name": "src",
+          "count": 10
+        },
+        {
+          "name": "public",
+          "count": 2
+        },
+        {
+          "name": ".serena",
+          "count": 1
+        }
+      ],
+      "folders": 4,
+      "grade": "A",
+      "score": 97,
+      "topBlast": {
+        "path": "src/tour-data.js",
+        "direct": 4,
+        "transitive": 4,
+        "total": 8
+      },
+      "fragility": [
+        {
+          "path": "src/tour-data.js",
+          "direct": 4,
+          "transitive": 4,
+          "total": 8
+        },
+        {
+          "path": "src/auth.js",
+          "direct": 2,
+          "transitive": 2,
+          "total": 4
+        },
+        {
+          "path": "src/csrf.js",
+          "direct": 2,
+          "transitive": 2,
+          "total": 4
+        }
+      ]
     }
   ]
 }
